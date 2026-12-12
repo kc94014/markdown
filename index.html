@@ -10,7 +10,7 @@
 </head>
 <body>
   <main class="app-shell">
-    <!-- VIEW 1: 選歌與難度設定大廳 (Setup Lobby) -->
+    <!-- VIEW 1: 選歌與難度設定大廳 (Compact Dropdown Lobby) -->
     <section id="setupScreen" class="setup-screen">
       <header class="topbar">
         <div class="brand">
@@ -20,55 +20,57 @@
         <div class="top-status"><span class="live-dot"></span><span id="statusText">準備就緒</span></div>
       </header>
 
-      <div class="setup-grid">
-        <section class="panel-card tracks-card">
+      <div class="setup-grid compact-lobby">
+        <section class="panel-card launch-card">
           <div class="section-head">
-            <div class="section-title"><span class="section-icon">♫</span><div><h2>選擇演奏曲目</h2><p>10 PUBLIC-DOMAIN CLASSICS · STFT CUSTOM IMPORT</p></div></div>
-            <label class="import-pill" for="audioFile"><span>＋</span> 匯入 MP3 / WAV / M4A</label>
-            <input id="audioFile" type="file" accept="audio/*,.mp3,.wav,.m4a" hidden>
+            <div class="section-title"><span class="section-icon">♫</span><div><h2>曲目與難度設定</h2><p>16 PUBLIC-DOMAIN CLASSICS · STFT CUSTOM IMPORT</p></div></div>
           </div>
-          <p id="importInfo" class="helper-text">點擊曲目卡片選擇歌曲（含最高分紀錄），或匯入音樂以 STFT 頻譜分析拍點。</p>
-          <div id="songGrid" class="song-grid" role="listbox" aria-label="選擇歌曲"></div>
+
+          <label class="field-label" for="songSelect">選擇演奏曲目</label>
+          <div class="select-row">
+            <select id="songSelect" class="select-control" aria-label="選擇演奏曲目"></select>
+            <button id="previewSongBtn" type="button" class="preview-btn" title="試聽主題旋律">🔊 試聽</button>
+          </div>
+
+          <div class="selected-banner">
+            <div>
+              <p class="eyebrow">SELECTED TRACK</p>
+              <h1 id="previewTitle">歡樂頌 Ode to Joy</h1>
+              <p id="previewMeta" class="song-meta">BEETHOVEN · 118 BPM · 4/4</p>
+            </div>
+            <div class="best-badge"><span>BEST</span><strong id="bestScore">0</strong></div>
+          </div>
+
+          <label class="import-pill full-import" for="audioFile"><span>＋</span> 匯入本機音樂（MP3 / WAV / M4A）</label>
+          <input id="audioFile" type="file" accept="audio/*,.mp3,.wav,.m4a" hidden>
+          <p id="importInfo" class="helper-text">可使用內建 16 首經典名曲，或匯入裝置音樂以 STFT 頻譜自動分析拍點。</p>
+
+          <div class="divider"></div>
+          <div class="field-label">遊戲難度與機制</div>
+          <div class="difficulty-switch" role="group" aria-label="遊戲難度">
+            <button class="difficulty-option active" data-difficulty="easy">EASY <small>主旋律＋長押</small></button>
+            <button class="difficulty-option" data-difficulty="normal">NORMAL <small>完整旋律＋雙押</small></button>
+          </div>
+          <button id="startButton" class="start-button"><span>▶</span> 進入演奏</button>
         </section>
 
-        <aside class="setup-side">
-          <section class="panel-card launch-card">
-            <div class="launch-top">
-              <div>
-                <p class="eyebrow">SELECTED TRACK</p>
-                <h1 id="previewTitle">歡樂頌 Ode to Joy</h1>
-                <p id="previewMeta" class="song-meta">BEETHOVEN · 118 BPM · 4/4</p>
-              </div>
-              <button id="previewSongBtn" type="button" class="preview-btn" title="試聽主題旋律">🔊 試聽</button>
-            </div>
-            <div class="best-score"><span>PERSONAL BEST</span><strong id="bestScore">0</strong></div>
-            <div class="divider"></div>
-            <div class="field-label">遊戲難度與機制</div>
-            <div class="difficulty-switch" role="group" aria-label="遊戲難度">
-              <button class="difficulty-option active" data-difficulty="easy">EASY <small>主旋律＋長押</small></button>
-              <button class="difficulty-option" data-difficulty="normal">NORMAL <small>完整旋律＋雙押</small></button>
-            </div>
-            <button id="startButton" class="start-button"><span>▶</span> 進入演奏</button>
-          </section>
-
-          <section class="panel-card audio-card">
-            <div class="section-title compact"><span class="section-icon">⚙</span><div><h2>音訊與延遲校準</h2><p>MIX, HAPTICS &amp; SYNC</p></div></div>
-            <div class="toggle-row"><div><strong>伴奏音樂</strong><small>鼓組、貝斯與和弦</small></div><button id="musicToggle" class="toggle active" aria-pressed="true"><i></i></button></div>
-            <label class="volume-row"><span>伴奏音量</span><input id="backVolume" type="range" min="0" max="1.4" step="0.05" value="0.9"></label>
-            <label class="volume-row"><span>演奏音效</span><input id="keyVolume" type="range" min="0" max="1" step="0.05" value="0.42"></label>
-            <div class="divider"></div>
-            <div class="offset-head">
-              <div><strong>音畫延遲校準</strong><small>藍牙耳機可調正值</small></div>
-              <span id="offsetValue" class="offset-badge">0 ms</span>
-            </div>
-            <div class="offset-controls">
-              <input id="offsetSlider" type="range" min="-150" max="150" step="5" value="0">
-              <button id="calibrateButton" type="button" class="mini-btn">聽拍校準</button>
-            </div>
-            <div class="divider"></div>
-            <div class="toggle-row"><div><strong>震動回饋</strong><small>支援裝置可使用</small></div><button id="vibrateToggle" class="toggle active" aria-pressed="true"><i></i></button></div>
-          </section>
-        </aside>
+        <section class="panel-card audio-card">
+          <div class="section-title compact"><span class="section-icon">⚙</span><div><h2>音訊與延遲校準</h2><p>MIX, HAPTICS &amp; SYNC</p></div></div>
+          <div class="toggle-row"><div><strong>伴奏音樂</strong><small>鼓組、貝斯與和弦</small></div><button id="musicToggle" class="toggle active" aria-pressed="true"><i></i></button></div>
+          <label class="volume-row"><span>伴奏音量</span><input id="backVolume" type="range" min="0" max="1.4" step="0.05" value="0.9"></label>
+          <label class="volume-row"><span>演奏音效</span><input id="keyVolume" type="range" min="0" max="1" step="0.05" value="0.42"></label>
+          <div class="divider"></div>
+          <div class="offset-head">
+            <div><strong>音畫延遲校準</strong><small>藍牙耳機可調正值</small></div>
+            <span id="offsetValue" class="offset-badge">0 ms</span>
+          </div>
+          <div class="offset-controls">
+            <input id="offsetSlider" type="range" min="-150" max="150" step="5" value="0">
+            <button id="calibrateButton" type="button" class="mini-btn">聽拍校準</button>
+          </div>
+          <div class="divider"></div>
+          <div class="toggle-row"><div><strong>震動回饋</strong><small>支援裝置可使用</small></div><button id="vibrateToggle" class="toggle active" aria-pressed="true"><i></i></button></div>
+        </section>
       </div>
     </section>
 

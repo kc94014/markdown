@@ -16,7 +16,7 @@ eval(fs.readFileSync(path.join(root, "js/songs.js"), "utf8"));
 const MT = global.window.MelodyTiles;
 
 // Test 1: All 10 built-in tracks exist and generate valid charts + hold/dual notes
-assert.strictEqual(MT.songs.length, 10, "Should have 10 built-in public-domain songs");
+assert.strictEqual(MT.songs.length, 16, "Should have 10 built-in public-domain songs");
 let holdCount = 0, dualCount = 0;
 for (let i = 0; i < MT.songs.length; i++) {
   for (const diff of ["easy", "normal"]) {
@@ -53,4 +53,4 @@ const customNormal = MT.createCustomChart(mockOnsets, 120, 10, "normal");
 assert.strictEqual(customEasy.events.length, 16);
 assert.strictEqual(customNormal.events.length, 16);
 
-console.log(`ALL TESTS PASSED: 10 songs verified, ${holdCount} hold-note instances, ${dualCount} dual-note instances.`);
+console.log(`ALL TESTS PASSED: 16 songs verified, ${holdCount} hold-note instances, ${dualCount} dual-note instances.`);

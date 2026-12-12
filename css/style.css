@@ -191,3 +191,17 @@ kbd{display:inline-grid;place-items:center;min-width:20px;height:20px;border:1px
 .cal-actions .start-button{margin-top:0}
 .tap-pad-btn{width:100%;border:2px solid var(--cyan);border-radius:12px;padding:18px 16px;background:linear-gradient(135deg,#132a4a,#1e1d4b);color:#fff;font-size:15px;font-weight:900;box-shadow:0 0 24px #67e8f933}
 .tap-pad-btn:active{transform:scale(.98);background:#67e8f933}
+
+/* COMPACT DROPDOWN LOBBY */
+.compact-lobby{grid-template-columns:minmax(0,1.25fr) minmax(0,.95fr);align-items:stretch}
+.select-row{display:flex;gap:8px;align-items:center}
+.select-control{flex:1;min-width:0;padding:12px 13px;border:1px solid #364260;border-radius:11px;background:#0e1529;color:#f2f4ff;font-size:13px;font-weight:650;outline:none}
+.select-control:focus{border-color:var(--purple)}
+.select-control:disabled{opacity:.45;cursor:not-allowed}
+.selected-banner{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:12px;padding:12px 14px;border:1px solid #ffffff12;border-radius:14px;background:#0e1529b8}
+.selected-banner h1{margin:0;font-size:18px;font-weight:850}
+.best-badge{text-align:right;flex-shrink:0}
+.best-badge span{display:block;color:#8995b4;font-size:8px;letter-spacing:1.4px;font-weight:800}
+.best-badge strong{display:block;color:var(--gold);font-size:18px;font-variant-numeric:tabular-nums;margin-top:2px}
+.full-import{width:100%;justify-content:center;margin-top:12px;padding:10px 14px;border-radius:12px}
+@media(max-width:920px){.compact-lobby{grid-template-columns:1fr}}

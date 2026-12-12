@@ -3,7 +3,7 @@ const { AudioEngine, Renderer, RhythmGame, songs, getBest, getOffset, saveOffset
 const $=id=>document.getElementById(id);
 const ui={
   setupScreen:$("setupScreen"),gameScreen:$("gameScreen"),backSetupButton:$("backSetupButton"),
-  songGrid:$("songGrid"),previewTitle:$("previewTitle"),previewMeta:$("previewMeta"),previewSongBtn:$("previewSongBtn"),
+  songSelect:$("songSelect"),previewTitle:$("previewTitle"),previewMeta:$("previewMeta"),previewSongBtn:$("previewSongBtn"),
   canvas:$("gameCanvas"),statusText:$("statusText"),currentSongTitle:$("currentSongTitle"),songMeta:$("songMeta"),
   scoreValue:$("scoreValue"),comboValue:$("comboValue"),accValue:$("accValue"),lifeValue:$("lifeValue"),
   songProgress:$("songProgress"),elapsedTime:$("elapsedTime"),durationTime:$("durationTime"),
@@ -28,6 +28,7 @@ const timbreLabel={piano:"鋼琴",celesta:"鋼片琴",harp:"豎琴",strings:"弦
 const timbreIcon={piano:"🎹",celesta:"✨",harp:"🪷",strings:"🎻",synth:"🎛️"};
 
 function setSetupDisabled(disabled){
+  ui.songSelect.disabled=disabled;
   ui.audioFile.disabled=disabled;
   ui.startButton.disabled=disabled;
   difficultyButtons.forEach(b=>b.disabled=disabled);
@@ -55,63 +56,27 @@ ui.offsetSlider.addEventListener("input",()=>{
 });
 
 function renderSongGrid(){
-  ui.songGrid.innerHTML="";
+  ui.songSelect.innerHTML="";
   songs.forEach((song,idx)=>{
-    const best=getBest(`${idx}-${selectedDifficulty}`);
-    const btn=document.createElement("button");
-    btn.type="button";
-    btn.className="song-card-btn"+(game.songIndex===idx?" active":"");
-    btn.setAttribute("role","option");
-    btn.setAttribute("aria-selected",String(game.songIndex===idx));
-    btn.innerHTML=`
-      <span class="song-card-left">
-        <span class="song-card-icon">${timbreIcon[song.timbre]||"🎹"}</span>
-        <span class="song-card-main">
-          <span class="song-card-title">${idx+1}. ${song.title}</span>
-          <span class="song-card-sub">${song.composer} · ${timbreLabel[song.timbre]||"鋼琴"} · ${song.meter}/4</span>
-        </span>
-      </span>
-      <span class="song-card-right">
-        <span class="song-card-badge">${song.bpm} BPM</span>
-        <span class="song-card-best">${best>0?`BEST ${best.toLocaleString()}`:"NEW"}</span>
-      </span>`;
-    btn.addEventListener("click",()=>{
-      if(game.state==="playing"||game.state==="paused")return;
-      game.setSong(idx);
-      updateSongDisplay();
-      renderSongGrid();
-    });
-    ui.songGrid.append(btn);
+    const opt=document.createElement("option");
+    opt.value=String(idx);
+    opt.textContent=`${idx+1}. ${timbreIcon[song.timbre]||"🎹"} ${song.title}（${song.composer} · ${song.bpm} BPM）`;
+    ui.songSelect.append(opt);
   });
-
   if(game.customBuffer){
-    const best=getBest(`custom-${selectedDifficulty}`);
-    const btn=document.createElement("button");
-    btn.type="button";
-    btn.className="song-card-btn"+(game.songIndex==="custom"?" active":"");
-    btn.setAttribute("role","option");
-    btn.setAttribute("aria-selected",String(game.songIndex==="custom"));
-    btn.innerHTML=`
-      <span class="song-card-left">
-        <span class="song-card-icon">🎧</span>
-        <span class="song-card-main">
-          <span class="song-card-title">${customFileName||"自訂歌曲"}</span>
-          <span class="song-card-sub">CUSTOM AUDIO · STFT 頻譜分析</span>
-        </span>
-      </span>
-      <span class="song-card-right">
-        <span class="song-card-badge">${game.customInfo?.bpm||"--"} BPM</span>
-        <span class="song-card-best">${best>0?`BEST ${best.toLocaleString()}`:"NEW"}</span>
-      </span>`;
-    btn.addEventListener("click",()=>{
-      if(game.state==="playing"||game.state==="paused")return;
-      game.setSong("custom");
-      updateSongDisplay();
-      renderSongGrid();
-    });
-    ui.songGrid.append(btn);
+    const opt=document.createElement("option");
+    opt.value="custom";
+    opt.textContent=`★ 🎧 ${customFileName||"自訂歌曲"}（${game.customInfo?.bpm||"--"} BPM）`;
+    ui.songSelect.append(opt);
   }
+  ui.songSelect.value=String(game.songIndex);
 }
+ui.songSelect.addEventListener("change",()=>{
+  if(game.state==="playing"||game.state==="paused")return;
+  const val=ui.songSelect.value;
+  game.setSong(val==="custom"?"custom":Number(val));
+  updateSongDisplay();
+});
 
 function updateSongDisplay(){
   if(game.songIndex==="custom"){
