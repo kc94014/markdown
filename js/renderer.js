@@ -18,6 +18,7 @@
     constructor(canvas) {
       this.canvas=canvas;this.ctx=canvas.getContext("2d");this.width=0;this.height=0;this.dpr=1;
       this.particles=[];this.rings=[];this.beams=[];this.laneFlashes=[0,0,0,0];
+      this.heldLanes=[false,false,false,false];
       this.hitPulse=0;this.shake=0;
       this.resize();
       if (typeof ResizeObserver !== "undefined") {
@@ -38,6 +39,9 @@
     flashLane(lane){
       if(lane>=0&&lane<4)this.laneFlashes[lane]=1;
     }
+    setLaneHeld(lane, held){
+      if(lane>=0&&lane<4)this.heldLanes[lane]=!!held;
+    }
     burst(x, y, color="#a78bfa", quality="PERFECT", perfectStreak=0, lane=0){
       const isPerfect = quality === "PERFECT";
       const isGreat = quality === "GREAT";
@@ -56,7 +60,6 @@
         });
       }
 
-      // Expanding shockwave ring
       this.rings.push({
         x, y, r: 8, maxR: isPerfect ? (54 + streakTier * 14) : 36,
         life: .36, maxLife: .36,
@@ -69,7 +72,6 @@
         });
       }
 
-      // Vertical lane laser beam on PERFECT
       if(isPerfect){
         this.beams.push({
           lane, life: .28 + streakTier * .05, maxLife: .28 + streakTier * .05,
@@ -81,8 +83,18 @@
         this.hitPulse = Math.max(this.hitPulse, .3);
       }
     }
+    holdSpark(lane, color){
+      const W=this.width, H=this.height, hitY=H*.82;
+      if(!W||!H)return;
+      const x=(lane+.5)*W/4 + (Math.random()-.5)*18;
+      this.particles.push({
+        x, y: hitY, vx:(Math.random()-.5)*70, vy:-60-Math.random()*90,
+        life:.32, maxLife:.32, size:2.5, color
+      });
+    }
     clearEffects(){
-      this.particles=[];this.rings=[];this.beams=[];this.laneFlashes=[0,0,0,0];
+      this.particles=[];this.rings=[];this.beams=[];
+      this.laneFlashes=[0,0,0,0];this.heldLanes=[false,false,false,false];
       this.hitPulse=0;this.shake=0;
     }
     draw({time=0,events=[],judgement="",judgementUntil=0,combo=0,perfectStreak=0,delta=.016}={}) {
@@ -107,7 +119,6 @@
       }
       g.fillStyle=bg;g.fillRect(0,0,W,H);
 
-      // Dynamic starfield (accelerates with perfectStreak)
       const starSpeed = 1 + feverLevel * 0.85;
       for(let i=0;i<56;i++){
         const x=(i*79.3%W),y=(i*137.1+time*(9+i%5*4)*starSpeed)%H;
@@ -123,17 +134,17 @@
         g.strokeStyle="#a8c2ff20";g.lineWidth=1;g.beginPath();g.moveTo(x,0);g.lineTo(x,H);g.stroke();
         const grad=g.createLinearGradient(0,0,0,H);grad.addColorStop(0,"#67e8f900");grad.addColorStop(1,"#a78bfa18");
         g.fillStyle=grad;g.fillRect(x,0,W/4,H);
-        if(this.laneFlashes[lane]>0){
-          const alpha=this.laneFlashes[lane];
+
+        const flashAmt = this.heldLanes[lane] ? Math.max(.55, this.laneFlashes[lane]) : this.laneFlashes[lane];
+        if(flashAmt>0){
           const fg=g.createLinearGradient(0,hitY*.32,0,H);
           fg.addColorStop(0,"transparent");
           fg.addColorStop(1,laneColors[lane]);
-          g.save();g.globalAlpha=alpha*.28;g.fillStyle=fg;g.fillRect(x,0,W/4,H);g.restore();
-          this.laneFlashes[lane]=Math.max(0,alpha-delta*6.5);
+          g.save();g.globalAlpha=flashAmt*.28;g.fillStyle=fg;g.fillRect(x,0,W/4,H);g.restore();
+          this.laneFlashes[lane]=Math.max(0,this.laneFlashes[lane]-delta*6.5);
         }
       }
 
-      // Vertical PERFECT laser beams
       for(let i=this.beams.length-1;i>=0;i--){
         const b=this.beams[i];
         b.life-=delta;
@@ -151,7 +162,6 @@
         g.restore();
       }
 
-      // Fever border aura
       if(feverLevel >= 1){
         const pulse = .5 + .5 * Math.sin(performance.now() * .008);
         const auraAlpha = (.10 + feverLevel * .06) * (.7 + .3 * pulse);
@@ -162,24 +172,74 @@
         g.fillStyle=rightG;g.fillRect(W-42,0,42,H);
       }
 
-      // Falling melody tiles
       const travel=2.25;
-      for(const ev of events){
-        if(ev.judged)continue;
-        const center=hitY-(ev.time-time)/travel*H;
-        if(center < -H*.2 || center > H*1.1)continue;
-        const x=ev.lane*W/4+6,y=center-H*.115,w=W/4-12,h=H*.13;
-        const grad=g.createLinearGradient(x,y,x+w,y+h);
-        grad.addColorStop(0,laneColors[ev.lane]);
-        grad.addColorStop(1,"#28385f");
-        g.shadowColor=laneColors[ev.lane];g.shadowBlur=16 + feverLevel*3;
-        g.fillStyle=grad;roundedRectPath(g,x,y,w,h,9);g.fill();g.shadowBlur=0;
-        g.strokeStyle="#ffffffb0";g.lineWidth=1.3;g.stroke();
-        g.fillStyle="#10152b";g.font="900 22px system-ui";g.textAlign="center";g.textBaseline="middle";
-        g.fillText("♪",x+w/2,y+h/2);
+
+      // Draw Dual/Chord horizontal connector bars first
+      for(let i=0;i<events.length-1;i++){
+        const a=events[i], b=events[i+1];
+        if(!a.isDual || !b.isDual || a.judged || b.judged) continue;
+        if(Math.abs(a.time - b.time) < 0.01){
+          const cy = hitY - (a.time - time)/travel*H - H*.05;
+          if(cy > -H*.2 && cy < H*1.1){
+            const x1=(Math.min(a.lane,b.lane)+.5)*W/4;
+            const x2=(Math.max(a.lane,b.lane)+.5)*W/4;
+            g.save();
+            g.strokeStyle="rgba(255,224,160,0.45)";
+            g.lineWidth=3;
+            g.setLineDash([6,4]);
+            g.beginPath();g.moveTo(x1,cy);g.lineTo(x2,cy);g.stroke();
+            g.restore();
+          }
+        }
       }
 
-      // Hit line with reactive pulse
+      // Draw Hold Tails + Note Heads
+      for(const ev of events){
+        if(ev.judged && !ev.holdActive) continue;
+        if(ev.holdDone) continue;
+
+        const headCenter = ev.holdActive ? hitY : hitY - (ev.time - time)/travel*H;
+        const tailCenter = ev.holdDur ? (hitY - (ev.time + ev.holdDur - time)/travel*H) : headCenter;
+        if(tailCenter > H*1.1 || headCenter < -H*.2) continue;
+
+        const x = ev.lane*W/4 + 6, w = W/4 - 12, h = H*.115;
+        const color = laneColors[ev.lane];
+
+        // Hold ribbon
+        if(ev.holdDur > 0){
+          const topY = Math.max(-H*.2, tailCenter);
+          const botY = Math.min(H*1.05, headCenter - h*.25);
+          if(botY > topY){
+            const rw = w * .44;
+            const rx = x + (w - rw)/2;
+            const rg = g.createLinearGradient(0, topY, 0, botY);
+            rg.addColorStop(0, ev.holdActive ? "#ffffffcc" : `${color}55`);
+            rg.addColorStop(1, ev.holdActive ? color : `${color}bb`);
+            g.save();
+            g.fillStyle = rg;
+            roundedRectPath(g, rx, topY, rw, botY - topY, 8);
+            g.fill();
+            g.strokeStyle = ev.holdActive ? "#ffffff" : `${color}cc`;
+            g.lineWidth = ev.holdActive ? 2 : 1;
+            g.stroke();
+            g.restore();
+          }
+        }
+
+        // Note Head
+        const y = headCenter - h*.85;
+        const grad=g.createLinearGradient(x,y,x+w,y+h);
+        grad.addColorStop(0, ev.holdActive ? "#ffffff" : color);
+        grad.addColorStop(1, ev.holdActive ? color : "#28385f");
+        g.shadowColor=color; g.shadowBlur=16 + feverLevel*3 + (ev.holdActive?10:0);
+        g.fillStyle=grad; roundedRectPath(g,x,y,w,h,9); g.fill(); g.shadowBlur=0;
+        g.strokeStyle=ev.isDual ? "#ffe09a" : "#ffffffb0";
+        g.lineWidth=ev.isDual ? 2 : 1.3;
+        g.stroke();
+        g.fillStyle="#10152b"; g.font="900 20px system-ui"; g.textAlign="center"; g.textBaseline="middle";
+        g.fillText(ev.holdDur ? "HOLD" : ev.isDual ? "♫" : "♪", x+w/2, y+h/2);
+      }
+
       const lineGlow = 22 + this.hitPulse * 20 + feverLevel * 4;
       const lineThick = 4 + this.hitPulse * 2.5;
       g.shadowColor=feverLevel>=2 ? "#ffd58a" : "#ffe0a0";
@@ -191,7 +251,6 @@
       g.fillRect(0,hitY-15,W,30);
       this.hitPulse = Math.max(0, this.hitPulse - delta * 4.5);
 
-      // Shockwave rings
       for(let i=this.rings.length-1;i>=0;i--){
         const r=this.rings[i];
         r.life-=delta;
@@ -206,7 +265,6 @@
         g.restore();
       }
 
-      // Particles
       for(let i=this.particles.length-1;i>=0;i--){
         const p=this.particles[i];
         p.x+=p.vx*delta;p.y+=p.vy*delta;p.vy+=95*delta;p.life-=delta;
@@ -217,7 +275,6 @@
         g.globalAlpha=1;
       }
 
-      // Judgement & Perfect Streak / Fever overlay
       if(judgement&&performance.now()<judgementUntil){
         const remain = (judgementUntil - performance.now()) / 470;
         const popScale = 1 + Math.max(0, remain - .65) * .9;

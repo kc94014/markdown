@@ -1,5 +1,5 @@
 (function(MT){
-const { songs, createBuiltInChart, createCustomChart, saveBest, getBest } = MT;
+const { songs, createBuiltInChart, createCustomChart, saveBest, getBest, getOffset } = MT;
 const WINDOWS={perfect:.085,great:.165,good:.25};
 class RhythmGame {
   constructor({audio,renderer,ui,onState,onFinish}) {
@@ -8,7 +8,11 @@ class RhythmGame {
     this.chart=null;this.startAt=0;this.duration=0;this.frame=0;this.lastFrame=0;this.backingCursor=0;
     this.score=0;this.combo=0;this.maxCombo=0;this.perfectStreak=0;this.life=3;this.counts={PERFECT:0,GREAT:0,GOOD:0,MISS:0};
     this.judgement="";this.judgementUntil=0;this.vibration=true;this.musicEnabled=true;
+    this.audioOffsetMs=getOffset ? getOffset() : 0;
+    this.activeHolds=[null,null,null,null];
+    this.holdTickAccum=0;
   }
+  setOffset(ms){this.audioOffsetMs=Math.round(Number(ms)||0);}
   setDifficulty(value){if(this.state==="playing"||this.state==="paused")return;this.difficulty=value;this.updateBest();}
   setSong(index){if(this.state==="playing"||this.state==="paused")return;this.songIndex=index;this.updateBest();}
   setCustom(buffer,info){this.customBuffer=buffer;this.customInfo=info;this.songIndex="custom";this.updateBest();}
@@ -20,6 +24,8 @@ class RhythmGame {
     await this.audio.init();
     this.stopFrame();
     this.renderer.clearEffects();
+    this.activeHolds=[null,null,null,null];
+    this.holdTickAccum=0;
     this.audio.setMusicVolume(Number(this.ui.backVolume.value));
     this.chart=this.songIndex==="custom"
       ?createCustomChart(this.customInfo.onsets||this.customInfo.times,this.customInfo.bpm,this.customBuffer.duration,this.difficulty)
@@ -52,6 +58,7 @@ class RhythmGame {
   reset(){
     this.audio.stopImported();this.stopFrame();this.state="idle";
     this.renderer.clearEffects();
+    this.activeHolds=[null,null,null,null];
     this.score=0;this.combo=0;this.maxCombo=0;this.perfectStreak=0;this.life=3;
     this.counts={PERFECT:0,GREAT:0,GOOD:0,MISS:0};this.judgement="";
     this.ui.countdown.classList.add("hidden");
@@ -66,7 +73,8 @@ class RhythmGame {
   input(lane){
     if(this.state!=="playing")return;
     this.renderer.flashLane(lane);
-    const time=this.audio.currentTime-this.startAt;
+    this.renderer.setLaneHeld(lane,true);
+    const time=this.audio.currentTime-this.startAt-(this.audioOffsetMs/1000);
     let chosen=null,best=Infinity;
     for(const ev of this.chart.events){
       if(ev.judged||ev.lane!==lane)continue;
@@ -79,6 +87,12 @@ class RhythmGame {
     if(best<=WINDOWS.perfect){result="PERFECT";points=100;this.perfectStreak++;}
     else if(best<=WINDOWS.great){result="GREAT";points=70;this.perfectStreak=0;}
     else{result="GOOD";points=40;this.perfectStreak=0;}
+
+    if(chosen.holdDur>0){
+      chosen.holdActive=true;
+      this.activeHolds[lane]=chosen;
+    }
+
     this.counts[result]++;this.combo++;this.maxCombo=Math.max(this.maxCombo,this.combo);
     this.score+=points+Math.min(50,Math.floor(this.combo/10)*5);
     this.judgement=result;this.judgementUntil=performance.now()+470;
@@ -90,6 +104,27 @@ class RhythmGame {
     else this.audio.playTone(chosen.note,this.audio.currentTime+.004,chosen.dur||.45,fxVol,result,this.chart.timbre);
     this.updateHud();
   }
+  release(lane){
+    this.renderer.setLaneHeld(lane,false);
+    const held=this.activeHolds[lane];
+    if(!held)return;
+    const time=this.audio.currentTime-this.startAt-(this.audioOffsetMs/1000);
+    const end=held.time+held.holdDur;
+    held.holdActive=false;
+    held.holdDone=true;
+    this.activeHolds[lane]=null;
+    if(time>=end-0.14){
+      // Clean hold release bonus!
+      this.score+=60;
+      this.combo++;
+      this.maxCombo=Math.max(this.maxCombo,this.combo);
+      this.judgement="PERFECT";
+      this.judgementUntil=performance.now()+350;
+      const laneColor=["#67e8f9","#a78bfa","#f0abfc","#ffd58a"][lane];
+      this.renderer.burst((lane+.5)*this.renderer.width/4,this.renderer.height*.82,laneColor,"PERFECT",this.perfectStreak,lane);
+      this.updateHud();
+    }
+  }
   miss(ev){
     if(ev.judged)return;ev.judged=true;this.counts.MISS++;this.combo=0;this.perfectStreak=0;this.life--;
     this.judgement="MISS";this.judgementUntil=performance.now()+470;this.updateHud();
@@ -99,6 +134,11 @@ class RhythmGame {
     this.ui.scoreValue.textContent=String(this.score).padStart(6,"0");
     this.ui.comboValue.textContent=this.combo;
     this.ui.lifeValue.textContent="♥".repeat(this.life)+"♡".repeat(3-this.life);
+    if(this.ui.accValue){
+      const total=Object.values(this.counts).reduce((a,b)=>a+b,0);
+      const acc=total?((this.counts.PERFECT+this.counts.GREAT*.7+this.counts.GOOD*.4)/total*100):100;
+      this.ui.accValue.textContent=`${acc.toFixed(0)}%`;
+    }
   }
   loop=()=>{
     if(this.state!=="playing")return;
@@ -130,7 +170,34 @@ class RhythmGame {
       }
     }
 
-    const hitTime=now;
+    const hitTime=now-(this.audioOffsetMs/1000);
+
+    // Update active hold notes
+    const laneColors=["#67e8f9","#a78bfa","#f0abfc","#ffd58a"];
+    this.holdTickAccum+=dt;
+    const doTick=this.holdTickAccum>=0.09;
+    if(doTick)this.holdTickAccum=0;
+
+    for(let lane=0;lane<4;lane++){
+      const held=this.activeHolds[lane];
+      if(!held)continue;
+      if(doTick){
+        this.score+=10;
+        this.renderer.holdSpark(lane, laneColors[lane]);
+        this.updateHud();
+      }
+      if(hitTime>=held.time+held.holdDur-0.06){
+        held.holdActive=false;
+        held.holdDone=true;
+        this.activeHolds[lane]=null;
+        this.score+=60;
+        this.combo++;
+        this.maxCombo=Math.max(this.maxCombo,this.combo);
+        this.renderer.burst((lane+.5)*this.renderer.width/4,this.renderer.height*.82,laneColors[lane],"PERFECT",this.perfectStreak,lane);
+        this.updateHud();
+      }
+    }
+
     for(const ev of this.chart.events){
       if(!ev.judged&&hitTime>ev.time+WINDOWS.good)this.miss(ev);
       if(this.state!=="playing")return;
@@ -143,6 +210,7 @@ class RhythmGame {
   finish(){
     if(this.state==="finished")return;
     this.state="finished";this.stopFrame();this.audio.stopImported();
+    this.activeHolds=[null,null,null,null];
     this.ui.countdown.classList.add("hidden");
     this.audio.setMusicVolume(0);
     const total=Object.values(this.counts).reduce((a,b)=>a+b,0);

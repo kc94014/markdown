@@ -1,24 +1,33 @@
 (function(MT){
-const { AudioEngine, Renderer, RhythmGame, songs, getBest } = MT;
+const { AudioEngine, Renderer, RhythmGame, songs, getBest, getOffset, saveOffset } = MT;
 const $=id=>document.getElementById(id);
 const ui={
+  setupScreen:$("setupScreen"),gameScreen:$("gameScreen"),backSetupButton:$("backSetupButton"),
+  songGrid:$("songGrid"),previewTitle:$("previewTitle"),previewMeta:$("previewMeta"),previewSongBtn:$("previewSongBtn"),
   canvas:$("gameCanvas"),statusText:$("statusText"),currentSongTitle:$("currentSongTitle"),songMeta:$("songMeta"),
-  scoreValue:$("scoreValue"),comboValue:$("comboValue"),lifeValue:$("lifeValue"),songProgress:$("songProgress"),
-  elapsedTime:$("elapsedTime"),durationTime:$("durationTime"),stageMessage:$("stageMessage"),countdown:$("countdown"),
-  songSelect:$("songSelect"),audioFile:$("audioFile"),importInfo:$("importInfo"),startButton:$("startButton"),
+  scoreValue:$("scoreValue"),comboValue:$("comboValue"),accValue:$("accValue"),lifeValue:$("lifeValue"),
+  songProgress:$("songProgress"),elapsedTime:$("elapsedTime"),durationTime:$("durationTime"),
+  stageMessage:$("stageMessage"),countdown:$("countdown"),
+  audioFile:$("audioFile"),importInfo:$("importInfo"),startButton:$("startButton"),
   pauseButton:$("pauseButton"),restartButton:$("restartButton"),bestScore:$("bestScore"),
   musicToggle:$("musicToggle"),vibrateToggle:$("vibrateToggle"),backVolume:$("backVolume"),keyVolume:$("keyVolume"),
+  offsetSlider:$("offsetSlider"),offsetValue:$("offsetValue"),calibrateButton:$("calibrateButton"),
+  calibrateModal:$("calibrateModal"),calDots:$("calDots"),calStatus:$("calStatus"),
+  calStartBtn:$("calStartBtn"),calTapBtn:$("calTapBtn"),calCloseBtn:$("calCloseBtn"),
   resultPanel:$("resultPanel"),resultKicker:document.querySelector(".result-kicker"),resultTitle:$("resultTitle"),
   resultGrade:$("resultGrade"),resultScore:$("resultScore"),resultPerfect:$("resultPerfect"),
   resultGreat:$("resultGreat"),resultGood:$("resultGood"),resultMiss:$("resultMiss"),resultCombo:$("resultCombo"),
   resultAccuracy:$("resultAccuracy"),playAgainButton:$("playAgainButton"),backToMenuButton:$("backToMenuButton")
 };
 const difficultyButtons=document.querySelectorAll("[data-difficulty]");
+const laneKeyEls=document.querySelectorAll(".lane-labels span");
 const audio=new AudioEngine(),renderer=new Renderer(ui.canvas);
 let selectedDifficulty="easy",customFileName="";
 
+const timbreLabel={piano:"鋼琴",celesta:"鋼片琴",harp:"豎琴",strings:"弦樂",synth:"合成器"};
+const timbreIcon={piano:"🎹",celesta:"✨",harp:"🪷",strings:"🎻",synth:"🎛️"};
+
 function setSetupDisabled(disabled){
-  ui.songSelect.disabled=disabled;
   ui.audioFile.disabled=disabled;
   ui.startButton.disabled=disabled;
   difficultyButtons.forEach(b=>b.disabled=disabled);
@@ -31,17 +40,133 @@ const game=new RhythmGame({audio,renderer,ui,onState:state=>{
 
 renderer.onResize=()=>{if(game.state==="idle")renderer.draw();};
 
+function updateOffsetUI(ms){
+  const v=Math.round(Number(ms)||0);
+  ui.offsetSlider.value=String(v);
+  ui.offsetValue.textContent=`${v>0?"+":""}${v} ms`;
+  game.setOffset(v);
+}
+updateOffsetUI(getOffset());
+
+ui.offsetSlider.addEventListener("input",()=>{
+  const v=Number(ui.offsetSlider.value);
+  updateOffsetUI(v);
+  saveOffset(v);
+});
+
+function renderSongGrid(){
+  ui.songGrid.innerHTML="";
+  songs.forEach((song,idx)=>{
+    const best=getBest(`${idx}-${selectedDifficulty}`);
+    const btn=document.createElement("button");
+    btn.type="button";
+    btn.className="song-card-btn"+(game.songIndex===idx?" active":"");
+    btn.setAttribute("role","option");
+    btn.setAttribute("aria-selected",String(game.songIndex===idx));
+    btn.innerHTML=`
+      <span class="song-card-left">
+        <span class="song-card-icon">${timbreIcon[song.timbre]||"🎹"}</span>
+        <span class="song-card-main">
+          <span class="song-card-title">${idx+1}. ${song.title}</span>
+          <span class="song-card-sub">${song.composer} · ${timbreLabel[song.timbre]||"鋼琴"} · ${song.meter}/4</span>
+        </span>
+      </span>
+      <span class="song-card-right">
+        <span class="song-card-badge">${song.bpm} BPM</span>
+        <span class="song-card-best">${best>0?`BEST ${best.toLocaleString()}`:"NEW"}</span>
+      </span>`;
+    btn.addEventListener("click",()=>{
+      if(game.state==="playing"||game.state==="paused")return;
+      game.setSong(idx);
+      updateSongDisplay();
+      renderSongGrid();
+    });
+    ui.songGrid.append(btn);
+  });
+
+  if(game.customBuffer){
+    const best=getBest(`custom-${selectedDifficulty}`);
+    const btn=document.createElement("button");
+    btn.type="button";
+    btn.className="song-card-btn"+(game.songIndex==="custom"?" active":"");
+    btn.setAttribute("role","option");
+    btn.setAttribute("aria-selected",String(game.songIndex==="custom"));
+    btn.innerHTML=`
+      <span class="song-card-left">
+        <span class="song-card-icon">🎧</span>
+        <span class="song-card-main">
+          <span class="song-card-title">${customFileName||"自訂歌曲"}</span>
+          <span class="song-card-sub">CUSTOM AUDIO · STFT 頻譜分析</span>
+        </span>
+      </span>
+      <span class="song-card-right">
+        <span class="song-card-badge">${game.customInfo?.bpm||"--"} BPM</span>
+        <span class="song-card-best">${best>0?`BEST ${best.toLocaleString()}`:"NEW"}</span>
+      </span>`;
+    btn.addEventListener("click",()=>{
+      if(game.state==="playing"||game.state==="paused")return;
+      game.setSong("custom");
+      updateSongDisplay();
+      renderSongGrid();
+    });
+    ui.songGrid.append(btn);
+  }
+}
+
 function updateSongDisplay(){
   if(game.songIndex==="custom"){
-    ui.currentSongTitle.textContent=customFileName||"自訂歌曲";
-    ui.songMeta.textContent=`CUSTOM TRACK · ${game.customInfo?.bpm||"--"} BPM`;
+    const title=customFileName||"自訂歌曲";
+    const meta=`CUSTOM TRACK · ${game.customInfo?.bpm||"--"} BPM`;
+    ui.previewTitle.textContent=title;
+    ui.previewMeta.textContent=meta;
+    ui.currentSongTitle.textContent=title;
+    ui.songMeta.textContent=meta;
+    ui.previewSongBtn.disabled=true;
   }else{
     const song=songs[Number(game.songIndex)]||songs[0];
+    const meta=`${(song.composer||"CLASSICAL").toUpperCase()} · ${song.bpm} BPM · ${song.meter}/4`;
+    ui.previewTitle.textContent=song.title;
+    ui.previewMeta.textContent=meta;
     ui.currentSongTitle.textContent=song.title;
     ui.songMeta.textContent=`${(song.composer||"CLASSICAL").toUpperCase()} · ${song.bpm} BPM`;
+    ui.previewSongBtn.disabled=false;
   }
   game.updateBest();
 }
+
+ui.previewSongBtn.addEventListener("click",async()=>{
+  if(game.songIndex==="custom")return;
+  await audio.init();
+  const song=songs[Number(game.songIndex)]||songs[0];
+  const spb=60/song.bpm;
+  let t=audio.currentTime+0.04;
+  let count=0;
+  for(const [midi,beats] of song.melody){
+    if(midi>0){
+      audio.playTone(midi,t,Math.max(0.24,beats*spb*0.9),0.20,"PERFECT",song.timbre);
+      count++;
+    }
+    t+=beats*spb;
+    if(count>=8)break;
+  }
+});
+
+function showGameScreen(){
+  ui.setupScreen.classList.add("hidden");
+  ui.gameScreen.classList.remove("hidden");
+  renderer.resize();
+}
+
+function showSetupScreen(){
+  hideResults();
+  game.reset();
+  laneKeyEls.forEach(el=>el.classList.remove("pressed"));
+  ui.gameScreen.classList.add("hidden");
+  ui.setupScreen.classList.remove("hidden");
+  updateSongDisplay();
+  renderSongGrid();
+}
+
 function setStageMessage(text){ui.stageMessage.textContent=text;ui.stageMessage.classList.remove("hidden");}
 function showResults(result){
   if(ui.resultKicker)ui.resultKicker.textContent=result.failed?"TRACK FAILED":"TRACK COMPLETE";
@@ -54,74 +179,190 @@ function showResults(result){
   setStageMessage(result.failed?"挑戰失敗 · 再試一次吧":"演奏完成 · 查看本次成績");
 }
 function hideResults(){ui.resultPanel.classList.add("hidden");}
+
 async function startGame(){
-  hideResults();ui.startButton.disabled=true;ui.startButton.textContent="載入中…";
+  hideResults();
+  ui.startButton.disabled=true;ui.startButton.textContent="載入中…";
+  showGameScreen();
   try{await game.start();}
-  catch(err){setStageMessage(err.message||"無法啟動音訊");ui.statusText.textContent="啟動失敗";setSetupDisabled(false);}
-  finally{ui.startButton.innerHTML="<span>▶</span> 開始演奏";if(game.state!=="playing"&&game.state!=="paused")ui.startButton.disabled=false;}
+  catch(err){
+    showSetupScreen();
+    ui.importInfo.textContent=err.message||"無法啟動音訊，請再試一次。";
+    ui.statusText.textContent="啟動失敗";
+    setSetupDisabled(false);
+  }
+  finally{
+    ui.startButton.innerHTML="<span>▶</span> 進入演奏";
+    if(game.state!=="playing"&&game.state!=="paused")ui.startButton.disabled=false;
+  }
 }
 async function restartGame(){
   hideResults();ui.restartButton.disabled=true;
+  laneKeyEls.forEach(el=>el.classList.remove("pressed"));
   try{await game.restart();}
   catch(err){setStageMessage(err.message||"無法重新開始");ui.statusText.textContent="啟動失敗";setSetupDisabled(false);}
 }
+
 ui.startButton.addEventListener("click",e=>{e.currentTarget.blur();startGame();});
 ui.pauseButton.addEventListener("click",e=>{e.currentTarget.blur();game.togglePause();});
 ui.restartButton.addEventListener("click",e=>{e.currentTarget.blur();restartGame();});
 ui.playAgainButton.addEventListener("click",e=>{e.currentTarget.blur();startGame();});
-ui.backToMenuButton.addEventListener("click",()=>{hideResults();game.reset();setStageMessage("選擇歌曲，準備開始");});
+ui.backSetupButton.addEventListener("click",e=>{e.currentTarget.blur();showSetupScreen();});
+ui.backToMenuButton.addEventListener("click",e=>{e.currentTarget.blur();showSetupScreen();});
 
-ui.songSelect.addEventListener("change",()=>{
-  if(game.state==="playing"||game.state==="paused")return;
-  game.setSong(Number(ui.songSelect.value));updateSongDisplay();
-  ui.importInfo.textContent="也可以使用裝置中的音樂，自動分析節奏。";
-  setStageMessage("選擇歌曲，準備開始");
-});
 difficultyButtons.forEach(button=>button.addEventListener("click",()=>{
   if(game.state==="playing"||game.state==="paused")return;
   selectedDifficulty=button.dataset.difficulty;game.setDifficulty(selectedDifficulty);
   difficultyButtons.forEach(b=>b.classList.toggle("active",b===button));
+  renderSongGrid();
 }));
 
-// Dual-band spectral flux + adaptive threshold + beat-grid quantization
+// Calibration Wizard (8-beat 120 BPM metronome)
+let calState={running:false,beats:[],taps:[],timer:null};
+function stopCalibration(){
+  calState.running=false;
+  if(calState.timer){clearInterval(calState.timer);calState.timer=null;}
+  ui.calStartBtn.classList.remove("hidden");
+  ui.calTapBtn.classList.add("hidden");
+}
+function recordCalibrationTap(){
+  if(!calState.running)return;
+  const now=audio.currentTime;
+  let bestErr=Infinity;
+  for(const bt of calState.beats){
+    const d=now-bt;
+    if(Math.abs(d)<Math.abs(bestErr))bestErr=d;
+  }
+  if(Math.abs(bestErr)<=0.28){
+    calState.taps.push(bestErr*1000);
+    ui.calStatus.textContent=`已記錄 ${calState.taps.length} 次點擊（偏差 ${Math.round(bestErr*1000)} ms）`;
+  }
+}
+ui.calibrateButton.addEventListener("click",()=>{
+  stopCalibration();
+  ui.calDots.querySelectorAll("span").forEach(s=>s.className="");
+  ui.calStatus.textContent="準備就緒";
+  ui.calibrateModal.classList.remove("hidden");
+});
+ui.calCloseBtn.addEventListener("click",()=>{
+  stopCalibration();
+  ui.calibrateModal.classList.add("hidden");
+});
+ui.calStartBtn.addEventListener("click",async()=>{
+  await audio.init();
+  stopCalibration();
+  calState={running:true,beats:[],taps:[],timer:null};
+  ui.calStartBtn.classList.add("hidden");
+  ui.calTapBtn.classList.remove("hidden");
+  ui.calStatus.textContent="請跟著節拍點擊…";
+  const dots=ui.calDots.querySelectorAll("span");
+  dots.forEach(s=>s.className="");
+
+  const start=audio.currentTime+0.25;
+  for(let i=0;i<8;i++){
+    const bt=start+i*0.5;
+    calState.beats.push(bt);
+    audio.playMetronomeTick(bt,i%4===0);
+  }
+  let step=0;
+  calState.timer=setInterval(()=>{
+    if(!calState.running)return;
+    const now=audio.currentTime;
+    while(step<8 && now>=calState.beats[step]-0.02){
+      if(step>0)dots[step-1].className="done";
+      dots[step].className="active";
+      step++;
+    }
+    if(now>=calState.beats[7]+0.45){
+      dots[7].className="done";
+      stopCalibration();
+      if(calState.taps.length>=3){
+        const avg=Math.round(calState.taps.reduce((a,b)=>a+b,0)/calState.taps.length);
+        const clamped=Math.max(-150,Math.min(150,Math.round(avg/5)*5));
+        updateOffsetUI(clamped);
+        saveOffset(clamped);
+        ui.calStatus.textContent=`校準完成！已套用 ${clamped>0?"+":""}${clamped} ms`;
+      } else {
+        ui.calStatus.textContent="有效點擊不足 3 次，請再試一次";
+      }
+    }
+  },25);
+});
+ui.calTapBtn.addEventListener("pointerdown",e=>{e.preventDefault();recordCalibrationTap();});
+
+// Pure-JS Radix-2 Cooley-Tukey FFT
+function fft(re, im){
+  const n=re.length;
+  for(let i=1,j=0;i<n;i++){
+    let bit=n>>1;
+    for(;j&bit;bit>>=1)j^=bit;
+    j^=bit;
+    if(i<j){
+      [re[i],re[j]]=[re[j],re[i]];
+      [im[i],im[j]]=[im[j],im[i]];
+    }
+  }
+  for(let len=2;len<=n;len<<=1){
+    const ang=-2*Math.PI/len;
+    const wRe=Math.cos(ang),wIm=Math.sin(ang);
+    for(let i=0;i<n;i+=len){
+      let curRe=1,curIm=0;
+      for(let j=0;j<(len>>1);j++){
+        const uRe=re[i+j],uIm=im[i+j];
+        const vRe=re[i+j+(len>>1)]*curRe - im[i+j+(len>>1)]*curIm;
+        const vIm=re[i+j+(len>>1)]*curIm + im[i+j+(len>>1)]*curRe;
+        re[i+j]=uRe+vRe; im[i+j]=uIm+vIm;
+        re[i+j+(len>>1)]=uRe-vRe; im[i+j+(len>>1)]=uIm-vIm;
+        const nextRe=curRe*wRe - curIm*wIm;
+        curIm=curRe*wIm + curIm*wRe;
+        curRe=nextRe;
+      }
+    }
+  }
+}
+
+// STFT Multi-Band Spectral Flux + Adaptive Threshold + Comb-Filter BPM + Grid Quantization
 function analyseAudio(buffer){
   const channelCount=buffer.numberOfChannels;
   const left=buffer.getChannelData(0),right=channelCount>1?buffer.getChannelData(1):left;
   const sampleRate=buffer.sampleRate;
-  const hop=Math.max(256,Math.floor(sampleRate*0.012)); // ~12ms frame resolution
+  const N=1024, hop=512;
   const hopSec=hop/sampleRate;
+  const half=N>>1;
 
-  // 1-pole lowpass (~180 Hz) to separate bass/kick from mid/high transients
-  const lpAlpha=1-Math.exp(-2*Math.PI*180/sampleRate);
-  let lp=0;
-  const bassE=[],highE=[];
-  for(let start=0;start<left.length;start+=hop){
-    let bSum=0,hSum=0,count=0;
-    const end=Math.min(start+hop,left.length);
-    for(let i=start;i<end;i+=2){
-      const v=(left[i]+right[i])*0.5;
-      lp=lp+lpAlpha*(v-lp);
-      const hi=v-lp;
-      bSum+=lp*lp;
-      hSum+=hi*hi;
-      count++;
+  const hann=new Float32Array(N);
+  for(let i=0;i<N;i++) hann[i]=0.5*(1-Math.cos(2*Math.PI*i/(N-1)));
+
+  const re=new Float32Array(N), im=new Float32Array(N);
+  const prevMag=new Float32Array(half);
+  const lowBinMax=Math.max(2,Math.floor(200*N/sampleRate));
+  const highBinMax=Math.min(half-1,Math.floor(4500*N/sampleRate));
+
+  const flux=[], brightness=[];
+  for(let start=0;start+N<=left.length;start+=hop){
+    for(let i=0;i<N;i++){
+      re[i]=((left[start+i]+right[start+i])*0.5)*hann[i];
+      im[i]=0;
     }
-    bassE.push(Math.sqrt(bSum/Math.max(1,count)));
-    highE.push(Math.sqrt(hSum/Math.max(1,count)));
+    fft(re, im);
+
+    let lowFlux=0, highFlux=0, weightedFreq=0, totalMag=0;
+    for(let b=1;b<=highBinMax;b++){
+      const mag=Math.hypot(re[b],im[b]);
+      const diff=Math.max(0, mag-prevMag[b]);
+      prevMag[b]=mag;
+      if(b<=lowBinMax) lowFlux+=diff;
+      else highFlux+=diff;
+      weightedFreq+=b*mag;
+      totalMag+=mag;
+    }
+    const combined=lowFlux*0.55 + highFlux*0.45;
+    flux.push(combined);
+    const centroid=totalMag>1e-6 ? (weightedFreq/totalMag)/highBinMax : 0.5;
+    brightness.push(Math.min(1,Math.max(0,centroid*2.2)));
   }
 
-  // Positive onset flux
-  const flux=[],brightness=[];
-  for(let i=0;i<bassE.length;i++){
-    const bf=Math.max(0,bassE[i]-(bassE[i-1]||0));
-    const hf=Math.max(0,highE[i]-(highE[i-1]||0));
-    const total=bf*0.58+hf*0.42;
-    flux.push(total);
-    brightness.push((bf+hf)>1e-6 ? hf/(bf+hf) : 0.5);
-  }
-
-  // Adaptive threshold (local mean + 1.45 * std) & peak picking
-  const win=26; // ~312ms each side
+  const win=26;
   const rawOnsets=[];
   let lastPeak=-1;
   for(let i=2;i<flux.length-2;i++){
@@ -132,7 +373,7 @@ function analyseAudio(buffer){
     let varSum=0;
     for(let k=from;k<to;k++){const d=flux[k]-mean;varSum+=d*d;}
     const std=Math.sqrt(varSum/(to-from));
-    const thresh=Math.max(0.0022,mean+std*1.45);
+    const thresh=Math.max(0.8, mean+std*1.45);
     const localMax=flux[i]>=flux[i-1]&&flux[i]>=flux[i+1];
     const t=i*hopSec;
     if(flux[i]>thresh&&localMax&&(t-lastPeak)>=0.15){
@@ -142,7 +383,6 @@ function analyseAudio(buffer){
   }
   if(rawOnsets.length<4)throw new Error("找不到足夠明顯的節奏，請換一首音樂。");
 
-  // Comb-filter BPM estimation (72..172 BPM)
   let bestBpm=120,bestScore=-1,bestOffset=0;
   const maxFrames=Math.min(flux.length,Math.floor(45/hopSec));
   for(let bpm=72;bpm<=172;bpm+=1){
@@ -156,7 +396,6 @@ function analyseAudio(buffer){
     if(score>bestScore){bestScore=score;bestBpm=bpm;}
   }
 
-  // Find best beat phase offset
   const spb=60/bestBpm;
   let bestPhaseScore=-1;
   for(let p=0;p<20;p++){
@@ -170,8 +409,7 @@ function analyseAudio(buffer){
     if(pScore>bestPhaseScore){bestPhaseScore=pScore;bestOffset=off;}
   }
 
-  // Quantize/snap onsets to 1/4-beat grid when close, keeping strong hits clean
-  const grid=spb/2; // eighth-note grid
+  const grid=spb/2;
   const quantized=[];
   const seenSlots=new Set();
   for(const o of rawOnsets){
@@ -194,20 +432,19 @@ function analyseAudio(buffer){
     duration:buffer.duration
   };
 }
+MT.analyseAudioBuffer = analyseAudio;
 
 ui.audioFile.addEventListener("change",async event=>{
   const file=event.target.files?.[0];if(!file)return;
   if(file.size>60*1024*1024){ui.importInfo.textContent="檔案太大，請選擇 60 MB 以下的音樂。";event.target.value="";return;}
-  ui.startButton.disabled=true;ui.importInfo.textContent="正在分析頻段與節拍網格…";
+  ui.startButton.disabled=true;ui.importInfo.textContent="正在執行 STFT 頻譜分析與節拍對齊…";
   try{
     const buffer=await audio.decode(file);
     if(buffer.duration>600)throw new Error("歌曲長度請控制在 10 分鐘內。");
     const info=analyseAudio(buffer);game.setCustom(buffer,info);customFileName=file.name;
-    const existing=ui.songSelect.querySelector('option[value="custom"]');
-    if(!existing){const option=document.createElement("option");option.value="custom";option.textContent="自訂歌曲";ui.songSelect.append(option);}
-    ui.songSelect.value="custom";updateSongDisplay();
+    renderSongGrid();
+    updateSongDisplay();
     ui.importInfo.textContent=`已匯入 ${file.name} · 偵測到 ${info.onsets.length} 個拍點 · 約 ${info.bpm} BPM`;
-    setStageMessage("自訂歌曲已載入，按下開始演奏");
   }catch(error){ui.importInfo.textContent=`匯入失敗：${error.message||"格式不支援"}`;}
   finally{if(game.state!=="playing"&&game.state!=="paused")ui.startButton.disabled=false;event.target.value="";}
 });
@@ -222,25 +459,55 @@ ui.vibrateToggle.addEventListener("click",()=>{
 ui.backVolume.addEventListener("input",()=>audio.setMusicVolume(ui.backVolume.value));
 ui.keyVolume.addEventListener("input",()=>audio.setFxVolume(ui.keyVolume.value));
 
-function pressLane(lane){game.input(lane);}
+function setLaneKeyVisual(lane, pressed){
+  if(laneKeyEls[lane]) laneKeyEls[lane].classList.toggle("pressed", pressed);
+}
+function pressLane(lane){setLaneKeyVisual(lane,true);game.input(lane);}
+function releaseLane(lane){setLaneKeyVisual(lane,false);game.release(lane);}
+
+const activePointers=new Map();
 ui.canvas.addEventListener("pointerdown",event=>{
   if(game.state!=="playing")return;event.preventDefault();
-  const rect=ui.canvas.getBoundingClientRect();pressLane(renderer.laneFromX(event.clientX-rect.left));
+  const rect=ui.canvas.getBoundingClientRect();
+  const lane=renderer.laneFromX(event.clientX-rect.left);
+  activePointers.set(event.pointerId, lane);
+  pressLane(lane);
 },{passive:false});
+
+const handlePointerEnd=event=>{
+  const lane=activePointers.get(event.pointerId);
+  if(lane!==undefined){
+    activePointers.delete(event.pointerId);
+    releaseLane(lane);
+  }
+};
+ui.canvas.addEventListener("pointerup",handlePointerEnd);
+ui.canvas.addEventListener("pointercancel",handlePointerEnd);
+
 const keys={d:0,f:1,j:2,k:3};
 window.addEventListener("keydown",event=>{
+  if(!ui.calibrateModal.classList.contains("hidden") && event.code==="Space"){
+    event.preventDefault();
+    recordCalibrationTap();
+    return;
+  }
+  if(ui.gameScreen.classList.contains("hidden"))return;
   const lane=keys[event.key.toLowerCase()];
   if(lane!==undefined&&!event.repeat){event.preventDefault();pressLane(lane);}
   if(event.code==="Space"){event.preventDefault();game.togglePause();}
+});
+window.addEventListener("keyup",event=>{
+  if(ui.gameScreen.classList.contains("hidden"))return;
+  const lane=keys[event.key.toLowerCase()];
+  if(lane!==undefined){event.preventDefault();releaseLane(lane);}
 });
 document.addEventListener("visibilitychange",()=>{
   if(document.hidden&&game.state==="playing")game.pause();
 });
 window.addEventListener("orientationchange",()=>setTimeout(()=>renderer.resize(),150));
 
+renderSongGrid();
 updateSongDisplay();
 ui.bestScore.textContent=getBest(game.bestKey).toLocaleString();
 ui.durationTime.textContent="--:--";
-setStageMessage("選擇歌曲，準備開始");
-renderer.draw();
 })(window.MelodyTiles = window.MelodyTiles || {});

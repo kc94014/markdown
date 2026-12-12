@@ -212,7 +212,8 @@
 
     let lastLane = -1;
     let lastMidi = -1;
-    const events = filtered.map((n, idx) => {
+    const events = [];
+    filtered.forEach((n, idx) => {
       const norm = (n.midi - minM) / span;
       let lane = Math.min(3, Math.max(0, Math.floor(norm * 3.99)));
       if (idx > 0 && n.midi !== lastMidi && lane === lastLane) {
@@ -222,13 +223,43 @@
       }
       lastLane = lane;
       lastMidi = n.midi;
-      return {
+
+      // Convert sustained notes (>= 1.5 beats and >= 0.65s) into Hold Notes
+      const nextGap = idx + 1 < filtered.length ? (filtered[idx + 1].time - n.time) : n.dur;
+      const isHold = n.beats >= 1.5 && n.dur >= 0.65 && nextGap >= 0.65;
+      const holdDur = isHold ? Math.min(n.dur * 0.82, nextGap - 0.14) : 0;
+
+      const mainEv = {
         time: 2 + n.time,
         lane,
         note: n.midi,
         dur: n.dur,
+        holdDur: holdDur >= 0.42 ? holdDur : 0,
+        holdActive: false,
+        holdDone: false,
+        isDual: false,
         judged: false
       };
+      events.push(mainEv);
+
+      // Add harmonious Dual/Chord Notes on selected strong accents in NORMAL mode
+      if (difficulty === "normal" && !mainEv.holdDur && idx > 0 && idx % 12 === 0 && nextGap >= 0.36) {
+        const dualLane = (lane + 2) % 4;
+        const barIdx = Math.floor((n.time / spb) / (song.meter || 4));
+        const chord = song.chords[barIdx % song.chords.length];
+        mainEv.isDual = true;
+        events.push({
+          time: mainEv.time,
+          lane: dualLane,
+          note: chord[0] + 12,
+          dur: n.dur * 0.9,
+          holdDur: 0,
+          holdActive: false,
+          holdDone: false,
+          isDual: true,
+          judged: false
+        });
+      }
     });
 
     // Generate authentic backing accompaniment events (bass, chords, drums)

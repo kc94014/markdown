@@ -204,6 +204,17 @@ class AudioEngine {
       o.start(when); o.stop(when+dur+.02);
     }
   }
+    playMetronomeTick(when, accent=false) {
+    if(!this.ctx||!this.fxGain)return;
+    const o=this.ctx.createOscillator(), g=this.ctx.createGain();
+    o.type="sine";
+    o.frequency.setValueAtTime(accent?1320:880, when);
+    g.gain.setValueAtTime(.0001, when);
+    g.gain.exponentialRampToValueAtTime(accent?.26:.17, when+.004);
+    g.gain.exponentialRampToValueAtTime(.0001, when+.055);
+    o.connect(g); g.connect(this.fxGain);
+    o.start(when); o.stop(when+.06);
+  }
   dispose(){this.stopImported();}
 }
 MT.AudioEngine = AudioEngine;
