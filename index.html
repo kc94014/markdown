@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#090b18">
+  <meta name="description" content="MELODY TILES - a neon rhythm game">
+  <title>MELODY TILES — Rhythm Studio</title>
+  <link rel="stylesheet" href="./css/style.css">
+</head>
+<body>
+  <main class="shell">
+    <header class="topbar">
+      <a class="brand" href="#" aria-label="Melody Tiles home">
+        <span class="brand-mark">M</span>
+        <span><strong>MELODY TILES</strong><small>RHYTHM STUDIO</small></span>
+      </a>
+      <div class="top-status"><span class="live-dot"></span><span id="statusText">準備就緒</span></div>
+    </header>
+
+    <section class="dashboard">
+      <div class="game-column">
+        <div class="game-heading">
+          <div>
+            <p class="eyebrow">NOW PLAYING</p>
+            <h1 id="currentSongTitle">Midnight City</h1>
+            <p class="song-meta" id="songMeta">ORIGINAL TRACK · 128 BPM</p>
+          </div>
+          <div class="score-strip">
+            <div class="score-box"><span>SCORE</span><strong id="scoreValue">000000</strong></div>
+            <div class="score-box"><span>COMBO</span><strong id="comboValue">0</strong></div>
+            <div class="score-box life-box"><span>LIFE</span><strong id="lifeValue">♥♥♥</strong></div>
+          </div>
+        </div>
+
+        <div class="progress-wrap">
+          <div class="progress-track"><div id="songProgress" class="progress-fill"></div></div>
+          <div class="progress-labels"><span id="elapsedTime">00:00</span><span id="durationTime">00:00</span></div>
+        </div>
+
+        <div class="stage-frame">
+          <canvas id="gameCanvas" aria-label="四軌道音樂節奏遊戲"></canvas>
+          <div class="lane-labels" aria-hidden="true"><span>D</span><span>F</span><span>J</span><span>K</span></div>
+          <div id="countdown" class="countdown hidden">3</div>
+          <div id="stageMessage" class="stage-message">選擇歌曲，準備開始</div>
+        </div>
+
+        <div class="play-controls">
+          <button id="pauseButton" class="control-button" disabled>Ⅱ <span>暫停</span></button>
+          <button id="restartButton" class="control-button" disabled>↻ <span>重新開始</span></button>
+          <div class="keyboard-hint">鍵盤操作 <kbd>D</kbd><kbd>F</kbd><kbd>J</kbd><kbd>K</kbd> 或直接點擊軌道</div>
+        </div>
+      </div>
+
+      <aside class="side-panel">
+        <section class="panel-card song-card">
+          <div class="section-title"><span class="section-icon">♫</span><div><h2>歌曲設定</h2><p>CHOOSE YOUR TRACK</p></div></div>
+          <label class="field-label" for="songSelect">選擇歌曲</label>
+          <select id="songSelect" class="select-control">
+            <option value="0">Midnight City · 128 BPM</option>
+            <option value="1">Ocean Dreams · 85 BPM</option>
+            <option value="2">Neon Rush · 145 BPM</option>
+            <option value="3">After Hours · 95 BPM</option>
+            <option value="4">Starlight · 110 BPM</option>
+          </select>
+          <label class="import-button" for="audioFile"><span>＋</span> 匯入 MP3 / WAV / M4A</label>
+          <input id="audioFile" type="file" accept="audio/*,.mp3,.wav,.m4a" hidden>
+          <p id="importInfo" class="helper-text">也可以使用裝置中的音樂，自動分析節奏。</p>
+          <div class="divider"></div>
+          <div class="field-label">遊戲難度</div>
+          <div class="difficulty-switch" role="group" aria-label="遊戲難度">
+            <button class="difficulty-option active" data-difficulty="easy">EASY <small>輕鬆</small></button>
+            <button class="difficulty-option" data-difficulty="normal">NORMAL <small>標準</small></button>
+          </div>
+          <button id="startButton" class="start-button"><span>▶</span> 開始演奏</button>
+          <div class="best-score"><span>PERSONAL BEST</span><strong id="bestScore">0</strong></div>
+        </section>
+
+        <section class="panel-card audio-card">
+          <div class="section-title"><span class="section-icon">♫</span><div><h2>音訊控制</h2><p>YOUR SOUND MIX</p></div></div>
+          <div class="toggle-row"><div><strong>伴奏音樂</strong><small>鼓組與和弦</small></div><button id="musicToggle" class="toggle active" aria-pressed="true"><i></i></button></div>
+          <label class="volume-row"><span>伴奏音量</span><input id="backVolume" type="range" min="0" max="1.4" step="0.05" value="0.9"></label>
+          <label class="volume-row"><span>演奏音效</span><input id="keyVolume" type="range" min="0" max="1" step="0.05" value="0.36"></label>
+          <div class="divider"></div>
+          <div class="toggle-row"><div><strong>震動回饋</strong><small>支援的裝置可使用</small></div><button id="vibrateToggle" class="toggle active" aria-pressed="true"><i></i></button></div>
+        </section>
+        <p class="side-note">TIP · 跟著節拍，在音符抵達判定線時點擊正確軌道。</p>
+      </aside>
+    </section>
+
+    <section id="resultPanel" class="result-modal hidden" role="dialog" aria-modal="true" aria-labelledby="resultTitle">
+      <div class="result-card">
+        <div class="result-kicker">TRACK COMPLETE</div>
+        <h2 id="resultTitle">演奏完成</h2>
+        <div class="result-grade" id="resultGrade">A</div>
+        <div class="result-score" id="resultScore">0</div>
+        <div class="result-stats">
+          <div><span>PERFECT</span><strong id="resultPerfect">0</strong></div>
+          <div><span>GREAT</span><strong id="resultGreat">0</strong></div>
+          <div><span>GOOD</span><strong id="resultGood">0</strong></div>
+          <div><span>MISS</span><strong id="resultMiss">0</strong></div>
+          <div><span>MAX COMBO</span><strong id="resultCombo">0</strong></div>
+          <div><span>ACCURACY</span><strong id="resultAccuracy">0%</strong></div>
+        </div>
+        <div class="result-actions"><button id="playAgainButton" class="start-button">再玩一次</button><button id="backToMenuButton" class="secondary-button">返回選歌</button></div>
+      </div>
+    </section>
+    <footer class="footer-note">MELODY TILES <span>·</span> PLAY YOUR RHYTHM</footer>
+  </main>
+  <script defer src="./js/storage.js"></script>
+  <script defer src="./js/songs.js"></script>
+  <script defer src="./js/audio.js"></script>
+  <script defer src="./js/renderer.js"></script>
+  <script defer src="./js/game.js"></script>
+  <script defer src="./js/main.js"></script>
+</body>
+</html>
