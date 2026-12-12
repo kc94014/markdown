@@ -1,13 +1,12 @@
 (function(MT){
 const { songs, createBuiltInChart, createCustomChart, saveBest, getBest } = MT;
-
-const WINDOWS={perfect:.08,great:.16,good:.25};
+const WINDOWS={perfect:.085,great:.165,good:.25};
 class RhythmGame {
   constructor({audio,renderer,ui,onState,onFinish}) {
     this.audio=audio;this.renderer=renderer;this.ui=ui;this.onState=onState;this.onFinish=onFinish;
     this.state="idle";this.difficulty="easy";this.songIndex=0;this.customBuffer=null;this.customInfo=null;
-    this.chart=null;this.startAt=0;this.duration=0;this.frame=0;this.lastFrame=0;this.nextBeat=0;
-    this.score=0;this.combo=0;this.maxCombo=0;this.life=3;this.counts={PERFECT:0,GREAT:0,GOOD:0,MISS:0};
+    this.chart=null;this.startAt=0;this.duration=0;this.frame=0;this.lastFrame=0;this.backingCursor=0;
+    this.score=0;this.combo=0;this.maxCombo=0;this.perfectStreak=0;this.life=3;this.counts={PERFECT:0,GREAT:0,GOOD:0,MISS:0};
     this.judgement="";this.judgementUntil=0;this.vibration=true;this.musicEnabled=true;
   }
   setDifficulty(value){if(this.state==="playing"||this.state==="paused")return;this.difficulty=value;this.updateBest();}
@@ -20,13 +19,14 @@ class RhythmGame {
     if(this.state==="playing"||this.state==="paused")return;
     await this.audio.init();
     this.stopFrame();
+    this.renderer.clearEffects();
     this.audio.setMusicVolume(Number(this.ui.backVolume.value));
     this.chart=this.songIndex==="custom"
-      ?createCustomChart(this.customInfo.times,this.customInfo.bpm,this.customBuffer.duration,this.difficulty)
+      ?createCustomChart(this.customInfo.onsets||this.customInfo.times,this.customInfo.bpm,this.customBuffer.duration,this.difficulty)
       :createBuiltInChart(Number(this.songIndex),this.difficulty);
-    this.score=0;this.combo=0;this.maxCombo=0;this.life=3;
+    this.score=0;this.combo=0;this.maxCombo=0;this.perfectStreak=0;this.life=3;
     this.counts={PERFECT:0,GREAT:0,GOOD:0,MISS:0};this.judgement="";
-    this.nextBeat=0;this.lastFrame=0;this.duration=this.chart.duration;
+    this.backingCursor=0;this.lastFrame=0;this.duration=this.chart.duration;
     this.startAt=this.audio.currentTime+.18;
     if(this.chart.custom)this.audio.playImported(this.customBuffer,this.startAt+2);
     this.state="playing";this.onState(this.state);
@@ -51,7 +51,8 @@ class RhythmGame {
   async restart(){this.audio.stopImported();this.state="idle";this.stopFrame();this.ui.countdown.classList.add("hidden");await this.start();}
   reset(){
     this.audio.stopImported();this.stopFrame();this.state="idle";
-    this.score=0;this.combo=0;this.maxCombo=0;this.life=3;
+    this.renderer.clearEffects();
+    this.score=0;this.combo=0;this.maxCombo=0;this.perfectStreak=0;this.life=3;
     this.counts={PERFECT:0,GREAT:0,GOOD:0,MISS:0};this.judgement="";
     this.ui.countdown.classList.add("hidden");
     this.ui.songProgress.style.width="0%";
@@ -75,21 +76,22 @@ class RhythmGame {
     if(!chosen)return;
     chosen.judged=true;
     let result,points;
-    if(best<=WINDOWS.perfect){result="PERFECT";points=100;}
-    else if(best<=WINDOWS.great){result="GREAT";points=70;}
-    else{result="GOOD";points=40;}
+    if(best<=WINDOWS.perfect){result="PERFECT";points=100;this.perfectStreak++;}
+    else if(best<=WINDOWS.great){result="GREAT";points=70;this.perfectStreak=0;}
+    else{result="GOOD";points=40;this.perfectStreak=0;}
     this.counts[result]++;this.combo++;this.maxCombo=Math.max(this.maxCombo,this.combo);
     this.score+=points+Math.min(50,Math.floor(this.combo/10)*5);
     this.judgement=result;this.judgementUntil=performance.now()+470;
-    this.renderer.burst((lane+.5)*this.renderer.width/4,this.renderer.height*.82,["#67e8f9","#a78bfa","#f0abfc","#ffd58a"][lane]);
+    const laneColor=["#67e8f9","#a78bfa","#f0abfc","#ffd58a"][lane];
+    this.renderer.burst((lane+.5)*this.renderer.width/4,this.renderer.height*.82,laneColor,result,this.perfectStreak,lane);
     if(this.vibration&&navigator.vibrate)try{navigator.vibrate(result==="PERFECT"?12:8);}catch{}
-    const fxVol=result==="PERFECT"?.17:result==="GREAT"?.14:.10;
-    if(this.chart.custom)this.audio.playCustomHit(this.audio.currentTime+.004,result);
-    else this.audio.playTone(chosen.note,this.audio.currentTime+.004,.42,fxVol,result);
+    const fxVol=result==="PERFECT"?.22:result==="GREAT"?.17:.12;
+    if(this.chart.custom)this.audio.playCustomHit(this.audio.currentTime+.004,lane,result);
+    else this.audio.playTone(chosen.note,this.audio.currentTime+.004,chosen.dur||.45,fxVol,result,this.chart.timbre);
     this.updateHud();
   }
   miss(ev){
-    if(ev.judged)return;ev.judged=true;this.counts.MISS++;this.combo=0;this.life--;
+    if(ev.judged)return;ev.judged=true;this.counts.MISS++;this.combo=0;this.perfectStreak=0;this.life--;
     this.judgement="MISS";this.judgementUntil=performance.now()+470;this.updateHud();
     if(this.life<=0)this.finish();
   }
@@ -114,20 +116,26 @@ class RhythmGame {
     this.ui.elapsedTime.textContent=this.format(songTime);
     this.ui.durationTime.textContent=this.format(Math.max(0,this.duration-2));
     this.ui.songProgress.style.width=`${Math.min(100,Math.max(0,songTime/Math.max(.1,this.duration-2)*100))}%`;
-    if(now>=0&&!this.chart.custom){
-      const step=30/this.chart.bpm;
-      while(2+this.nextBeat*step<now-.04)this.nextBeat++;
-      while(2+this.nextBeat*step<=now+.14&&this.nextBeat<256){
-        const when=Math.max(this.audio.currentTime+.004,this.startAt+2+this.nextBeat*step);
-        this.audio.scheduleBeat(this.nextBeat,when,this.song.chords);this.nextBeat++;
+
+    if(now>=0&&!this.chart.custom&&this.chart.backing){
+      const backing=this.chart.backing;
+      while(this.backingCursor<backing.length&&backing[this.backingCursor].time<now-.05){
+        this.backingCursor++;
+      }
+      while(this.backingCursor<backing.length&&backing[this.backingCursor].time<=now+.16){
+        const ev=backing[this.backingCursor];
+        const when=Math.max(this.audio.currentTime+.004,this.startAt+ev.time);
+        this.audio.playBackingEvent(ev,when);
+        this.backingCursor++;
       }
     }
+
     const hitTime=now;
     for(const ev of this.chart.events){
       if(!ev.judged&&hitTime>ev.time+WINDOWS.good)this.miss(ev);
       if(this.state!=="playing")return;
     }
-    this.renderer.draw({time:hitTime,events:this.chart.events,judgement:this.judgement,judgementUntil:this.judgementUntil,combo:this.combo,delta:dt});
+    this.renderer.draw({time:hitTime,events:this.chart.events,judgement:this.judgement,judgementUntil:this.judgementUntil,combo:this.combo,perfectStreak:this.perfectStreak,delta:dt});
     if(hitTime>this.duration+.55){this.finish();return;}
     this.frame=requestAnimationFrame(this.loop);
   };
@@ -147,6 +155,5 @@ class RhythmGame {
     this.onState(this.state);
   }
 }
-
 MT.RhythmGame = RhythmGame;
 })(window.MelodyTiles = window.MelodyTiles || {});

@@ -17,7 +17,8 @@
   class Renderer {
     constructor(canvas) {
       this.canvas=canvas;this.ctx=canvas.getContext("2d");this.width=0;this.height=0;this.dpr=1;
-      this.particles=[];this.laneFlashes=[0,0,0,0];
+      this.particles=[];this.rings=[];this.beams=[];this.laneFlashes=[0,0,0,0];
+      this.hitPulse=0;this.shake=0;
       this.resize();
       if (typeof ResizeObserver !== "undefined") {
         this.resizeObserver=new ResizeObserver(()=>this.resize());
@@ -37,20 +38,84 @@
     flashLane(lane){
       if(lane>=0&&lane<4)this.laneFlashes[lane]=1;
     }
-    burst(x,y,color="#a78bfa"){
-      for(let i=0;i<18;i++){const a=Math.random()*Math.PI*2,v=35+Math.random()*155;
-        this.particles.push({x,y,vx:Math.cos(a)*v,vy:Math.sin(a)*v,life:.55,color});}
+    burst(x, y, color="#a78bfa", quality="PERFECT", perfectStreak=0, lane=0){
+      const isPerfect = quality === "PERFECT";
+      const isGreat = quality === "GREAT";
+      const streakTier = perfectStreak >= 20 ? 3 : perfectStreak >= 10 ? 2 : perfectStreak >= 5 ? 1 : 0;
+      const count = isPerfect ? (20 + streakTier * 7) : isGreat ? 14 : 8;
+
+      for(let i=0;i<count;i++){
+        const a=Math.random()*Math.PI*2;
+        const v=(45+Math.random()*185)*(1+streakTier*0.14);
+        this.particles.push({
+          x, y, vx:Math.cos(a)*v, vy:Math.sin(a)*v - (isPerfect?35:0),
+          life: isPerfect ? .62 : .45,
+          maxLife: isPerfect ? .62 : .45,
+          size: isPerfect && i%4===0 ? 3.6 : 2.3,
+          color: (streakTier>=2 && i%3===0) ? "#ffe09a" : color
+        });
+      }
+
+      // Expanding shockwave ring
+      this.rings.push({
+        x, y, r: 8, maxR: isPerfect ? (54 + streakTier * 14) : 36,
+        life: .36, maxLife: .36,
+        color: isPerfect && streakTier>=1 ? "#ffe09a" : color
+      });
+      if(isPerfect && streakTier >= 1){
+        this.rings.push({
+          x, y, r: 4, maxR: 82 + streakTier * 18,
+          life: .48, maxLife: .48, color
+        });
+      }
+
+      // Vertical lane laser beam on PERFECT
+      if(isPerfect){
+        this.beams.push({
+          lane, life: .28 + streakTier * .05, maxLife: .28 + streakTier * .05,
+          color: streakTier >= 2 ? "#ffe09a" : color
+        });
+        this.hitPulse = Math.min(1, .65 + streakTier * .15);
+        if(streakTier >= 2) this.shake = Math.min(3.5, 1.5 + streakTier * .6);
+      } else {
+        this.hitPulse = Math.max(this.hitPulse, .3);
+      }
     }
-    draw({time=0,events=[],judgement="",judgementUntil=0,combo=0,delta=.016}={}) {
+    clearEffects(){
+      this.particles=[];this.rings=[];this.beams=[];this.laneFlashes=[0,0,0,0];
+      this.hitPulse=0;this.shake=0;
+    }
+    draw({time=0,events=[],judgement="",judgementUntil=0,combo=0,perfectStreak=0,delta=.016}={}) {
       const g=this.ctx,W=this.width,H=this.height,hitY=H*.82;
       if(!W||!H)return;
-      g.clearRect(0,0,W,H);
-      const bg=g.createLinearGradient(0,0,W,H);bg.addColorStop(0,"#0b1730");bg.addColorStop(.55,"#171638");bg.addColorStop(1,"#24143b");
-      g.fillStyle=bg;g.fillRect(0,0,W,H);
-      for(let i=0;i<52;i++){
-        const x=(i*79.3%W),y=(i*137.1+time*(9+i%5*4))%H;
-        g.fillStyle=`rgba(178,211,255,${.08+(i%4)*.045})`;g.beginPath();g.arc(x,y,i%7===0?1.8:1,0,Math.PI*2);g.fill();
+      const feverLevel = perfectStreak >= 20 ? 3 : perfectStreak >= 10 ? 2 : perfectStreak >= 5 ? 1 : 0;
+
+      g.save();
+      if(this.shake > 0.1){
+        const sx=(Math.random()-.5)*this.shake*2;
+        const sy=(Math.random()-.5)*this.shake*2;
+        g.translate(sx, sy);
+        this.shake = Math.max(0, this.shake - delta * 18);
       }
+
+      g.clearRect(-10,-10,W+20,H+20);
+      const bg=g.createLinearGradient(0,0,W,H);
+      if(feverLevel >= 2){
+        bg.addColorStop(0,"#12163b");bg.addColorStop(.5,"#23174c");bg.addColorStop(1,"#331546");
+      } else {
+        bg.addColorStop(0,"#0b1730");bg.addColorStop(.55,"#171638");bg.addColorStop(1,"#24143b");
+      }
+      g.fillStyle=bg;g.fillRect(0,0,W,H);
+
+      // Dynamic starfield (accelerates with perfectStreak)
+      const starSpeed = 1 + feverLevel * 0.85;
+      for(let i=0;i<56;i++){
+        const x=(i*79.3%W),y=(i*137.1+time*(9+i%5*4)*starSpeed)%H;
+        const alpha = .08+(i%4)*.045 + feverLevel*.03;
+        g.fillStyle=feverLevel>=2 && i%5===0 ? `rgba(255,224,154,${alpha})` : `rgba(178,211,255,${alpha})`;
+        g.beginPath();g.arc(x,y,i%7===0?2.0:1.1,0,Math.PI*2);g.fill();
+      }
+
       const laneColors=["#67e8f9","#a78bfa","#f0abfc","#ffd58a"];
       for(let lane=0;lane<4;lane++){
         const x=lane*W/4;
@@ -60,13 +125,44 @@
         g.fillStyle=grad;g.fillRect(x,0,W/4,H);
         if(this.laneFlashes[lane]>0){
           const alpha=this.laneFlashes[lane];
-          const fg=g.createLinearGradient(0,hitY*.35,0,H);
+          const fg=g.createLinearGradient(0,hitY*.32,0,H);
           fg.addColorStop(0,"transparent");
           fg.addColorStop(1,laneColors[lane]);
-          g.save();g.globalAlpha=alpha*.24;g.fillStyle=fg;g.fillRect(x,0,W/4,H);g.restore();
+          g.save();g.globalAlpha=alpha*.28;g.fillStyle=fg;g.fillRect(x,0,W/4,H);g.restore();
           this.laneFlashes[lane]=Math.max(0,alpha-delta*6.5);
         }
       }
+
+      // Vertical PERFECT laser beams
+      for(let i=this.beams.length-1;i>=0;i--){
+        const b=this.beams[i];
+        b.life-=delta;
+        if(b.life<=0){this.beams.splice(i,1);continue;}
+        const p=b.life/b.maxLife;
+        const bx=b.lane*W/4, bw=W/4;
+        const bgGrad=g.createLinearGradient(0,0,0,hitY);
+        bgGrad.addColorStop(0,"transparent");
+        bgGrad.addColorStop(.5,b.color);
+        bgGrad.addColorStop(1,"#ffffff");
+        g.save();
+        g.globalAlpha=p*.34;
+        g.fillStyle=bgGrad;
+        g.fillRect(bx+bw*.12, 0, bw*.76, hitY);
+        g.restore();
+      }
+
+      // Fever border aura
+      if(feverLevel >= 1){
+        const pulse = .5 + .5 * Math.sin(performance.now() * .008);
+        const auraAlpha = (.10 + feverLevel * .06) * (.7 + .3 * pulse);
+        const auraColor = feverLevel >= 3 ? `rgba(255,213,138,${auraAlpha})` : feverLevel >= 2 ? `rgba(240,171,252,${auraAlpha})` : `rgba(103,232,249,${auraAlpha})`;
+        const leftG=g.createLinearGradient(0,0,42,0);leftG.addColorStop(0,auraColor);leftG.addColorStop(1,"transparent");
+        const rightG=g.createLinearGradient(W,0,W-42,0);rightG.addColorStop(0,auraColor);rightG.addColorStop(1,"transparent");
+        g.fillStyle=leftG;g.fillRect(0,0,42,H);
+        g.fillStyle=rightG;g.fillRect(W-42,0,42,H);
+      }
+
+      // Falling melody tiles
       const travel=2.25;
       for(const ev of events){
         if(ev.judged)continue;
@@ -76,25 +172,81 @@
         const grad=g.createLinearGradient(x,y,x+w,y+h);
         grad.addColorStop(0,laneColors[ev.lane]);
         grad.addColorStop(1,"#28385f");
-        g.shadowColor=laneColors[ev.lane];g.shadowBlur=16;
+        g.shadowColor=laneColors[ev.lane];g.shadowBlur=16 + feverLevel*3;
         g.fillStyle=grad;roundedRectPath(g,x,y,w,h,9);g.fill();g.shadowBlur=0;
-        g.strokeStyle="#ffffffa0";g.lineWidth=1.2;g.stroke();
+        g.strokeStyle="#ffffffb0";g.lineWidth=1.3;g.stroke();
         g.fillStyle="#10152b";g.font="900 22px system-ui";g.textAlign="center";g.textBaseline="middle";
         g.fillText("♪",x+w/2,y+h/2);
       }
-      g.shadowColor="#ffe0a0";g.shadowBlur=22;g.fillStyle="#ffe0a0";g.fillRect(0,hitY-2,W,4);g.shadowBlur=0;
-      g.fillStyle="#ffe0a022";g.fillRect(0,hitY-15,W,30);
+
+      // Hit line with reactive pulse
+      const lineGlow = 22 + this.hitPulse * 20 + feverLevel * 4;
+      const lineThick = 4 + this.hitPulse * 2.5;
+      g.shadowColor=feverLevel>=2 ? "#ffd58a" : "#ffe0a0";
+      g.shadowBlur=lineGlow;
+      g.fillStyle="#ffe0a0";
+      g.fillRect(0,hitY-lineThick/2,W,lineThick);
+      g.shadowBlur=0;
+      g.fillStyle=`rgba(255,224,160,${.13 + this.hitPulse*.14})`;
+      g.fillRect(0,hitY-15,W,30);
+      this.hitPulse = Math.max(0, this.hitPulse - delta * 4.5);
+
+      // Shockwave rings
+      for(let i=this.rings.length-1;i>=0;i--){
+        const r=this.rings[i];
+        r.life-=delta;
+        if(r.life<=0){this.rings.splice(i,1);continue;}
+        const p=1-(r.life/r.maxLife);
+        const radius=r.r+(r.maxR-r.r)*(1-Math.pow(1-p,2));
+        g.save();
+        g.globalAlpha=(1-p)*.85;
+        g.strokeStyle=r.color;
+        g.lineWidth=2.5*(1-p)+.5;
+        g.beginPath();g.arc(r.x,r.y,radius,0,Math.PI*2);g.stroke();
+        g.restore();
+      }
+
+      // Particles
       for(let i=this.particles.length-1;i>=0;i--){
-        const p=this.particles[i];p.x+=p.vx*delta;p.y+=p.vy*delta;p.vy+=95*delta;p.life-=delta;
+        const p=this.particles[i];
+        p.x+=p.vx*delta;p.y+=p.vy*delta;p.vy+=95*delta;p.life-=delta;
         if(p.life<=0){this.particles.splice(i,1);continue;}
-        g.globalAlpha=Math.min(1,p.life*1.8);g.fillStyle=p.color;g.beginPath();g.arc(p.x,p.y,2.4,0,Math.PI*2);g.fill();g.globalAlpha=1;
+        g.globalAlpha=Math.min(1,(p.life/p.maxLife)*1.6);
+        g.fillStyle=p.color;
+        g.beginPath();g.arc(p.x,p.y,p.size,0,Math.PI*2);g.fill();
+        g.globalAlpha=1;
       }
+
+      // Judgement & Perfect Streak / Fever overlay
       if(judgement&&performance.now()<judgementUntil){
-        g.textAlign="center";g.textBaseline="middle";g.font="900 27px system-ui";
-        g.shadowColor="#d9b8ff";g.shadowBlur=18;g.fillStyle=judgement==="MISS"?"#fb7185":judgement==="PERFECT"?"#ffe09a":"#c9f7ff";
-        g.fillText(judgement,W/2,H*.25);g.shadowBlur=0;
+        const remain = (judgementUntil - performance.now()) / 470;
+        const popScale = 1 + Math.max(0, remain - .65) * .9;
+        g.save();
+        g.translate(W/2, H*.24);
+        g.scale(popScale, popScale);
+        g.textAlign="center";g.textBaseline="middle";g.font="900 28px system-ui";
+        g.shadowColor=judgement==="MISS"?"#fb7185":judgement==="PERFECT"?"#ffe09a":"#d9b8ff";
+        g.shadowBlur=18 + feverLevel*4;
+        g.fillStyle=judgement==="MISS"?"#fb7185":judgement==="PERFECT"?"#ffe09a":"#c9f7ff";
+        g.fillText(judgement, 0, 0);
+        g.restore();
       }
-      if(combo>=10){g.textAlign="center";g.font="800 13px system-ui";g.fillStyle="#e9c9ff";g.fillText(`${combo} COMBO ✦`,W/2,H*.32);}
+
+      if(perfectStreak >= 5){
+        g.textAlign="center";g.textBaseline="middle";
+        g.font="900 12px system-ui";
+        g.fillStyle=feverLevel>=3?"#ffd58a":feverLevel>=2?"#f0abfc":"#67e8f9";
+        const label = feverLevel>=3 ? `★ FEVER PERFECT x${perfectStreak} ★` : `✦ PERFECT STREAK x${perfectStreak} ✦`;
+        g.fillText(label, W/2, H*.16);
+      }
+
+      if(combo>=10){
+        g.textAlign="center";g.textBaseline="middle";
+        g.font="800 13px system-ui";g.fillStyle="#e9c9ff";
+        g.fillText(`${combo} COMBO ✦`,W/2,H*.32);
+      }
+
+      g.restore();
     }
     laneFromX(x){return Math.max(0,Math.min(3,Math.floor(x/(this.width/4))));}
     destroy(){this.resizeObserver?.disconnect();}
